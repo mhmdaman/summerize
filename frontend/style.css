@@ -167,10 +167,110 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
 .pill:hover { background: var(--bg); }
 .pill:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 .pill.active { background: var(--lime); color: var(--ink); }
+.pill-gate.active { background: var(--orange); color: var(--ink); }
+
+.gate-badge {
+    display: inline-block;
+    font-family: 'Fredoka One', cursive;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 10px;
+    background: var(--orange);
+    color: var(--ink);
+    border: 2px solid var(--ink);
+    vertical-align: middle;
+    margin-right: 4px;
+}
+
+.sub-card,
+.question-card,
+.formula-card {
+    margin-bottom: 1.1rem;
+    padding: 12px 14px;
+    background: #f9f8f5;
+    border-radius: 10px;
+    border: 1px solid #e6e4dc;
+}
+
+.box-label {
+    font-size: 11px;
+    font-family: 'Fredoka One', cursive;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+    display: block;
+}
+
+.why-box {
+    margin-top: 10px;
+    padding: 8px 12px;
+    border-left: 3px solid var(--purple);
+    background: #faf3fc;
+    border-radius: 0 6px 6px 0;
+}
+
+.why-label { color: #7b1fa2; }
+
+.worked-box {
+    margin-top: 10px;
+    padding: 10px 12px;
+    border-left: 3px solid var(--orange);
+    background: #fff7ed;
+    border-radius: 0 6px 6px 0;
+}
+
+.worked-label { color: #c2410c; margin-bottom: 4px; }
+.worked-problem { font-size: 13.5px; font-weight: 700; line-height: 1.55; margin-bottom: 4px; }
+.worked-given { font-size: 13px; color: #444; margin-bottom: 6px; line-height: 1.5; }
+.worked-steps { padding-left: 18px; margin: 6px 0; font-size: 13px; line-height: 1.65; }
+.worked-steps li { margin-bottom: 4px; }
+.worked-answer { font-size: 13.5px; color: #166534; margin-top: 6px; }
+.worked-shortcut { font-size: 12.5px; color: #9a3412; margin-top: 4px; font-style: italic; }
+
+.formula-list { display: grid; gap: 8px; }
+.formula-name { font-weight: 700; font-size: 14px; color: var(--ink); }
+.formula-expr { font-size: 14px; margin: 4px 0; color: #1a5fb4; }
+.formula-meta { font-size: 13px; color: #444; line-height: 1.5; }
+.formula-trap { font-size: 12.5px; color: #b91c1c; margin-top: 2px; line-height: 1.5; }
+
+.pyq-note {
+    font-size: 12.5px;
+    color: #555;
+    margin-bottom: 12px;
+    background: #fffbeb;
+    border: 1px solid #f2e0a4;
+    border-radius: 8px;
+    padding: 6px 10px;
+}
+
+.q-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 6px; }
+.q-chip {
+    font-size: 11px;
+    font-family: 'Fredoka One', cursive;
+    padding: 2px 8px;
+    border-radius: 10px;
+    border: 1.5px solid var(--ink);
+}
+.q-year { background: var(--yellow); color: var(--ink); }
+.q-type { background: var(--sky); color: var(--ink); }
+.q-diff { background: #e8f4e8; color: var(--ink); }
+
+.q-options { padding-left: 18px; margin: 6px 0 8px; font-size: 13.5px; line-height: 1.6; }
+.q-options li { margin-bottom: 2px; }
+
+.q-solution {
+    font-size: 13px;
+    color: #333;
+    line-height: 1.7;
+    border-top: 1px solid #e0dfd8;
+    padding-top: 8px;
+    margin-top: 8px;
+}
+
+.avoid-break { break-inside: avoid; page-break-inside: avoid; }
 
 .status-bar {
     display: flex;
-    align-items: center;
+    flex-direction: column;
     gap: 10px;
     padding: 12px 16px;
     background: var(--white);
@@ -181,6 +281,55 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
     font-size: 14px;
     color: var(--ink);
     font-family: 'Fredoka One', cursive;
+}
+
+.status-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+}
+
+.status-msg {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+}
+
+.status-msg span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+}
+
+.progress-pct {
+    background: var(--yellow);
+    border: 2px solid var(--ink);
+    border-radius: 10px;
+    padding: 2px 9px;
+    font-size: 13px;
+    flex-shrink: 0;
+}
+
+.progress-track {
+    width: 100%;
+    height: 14px;
+    background: var(--bg);
+    border: 2px solid var(--ink);
+    border-radius: 999px;
+    overflow: hidden;
+}
+
+.progress-fill {
+    height: 100%;
+    width: 0%;
+    background: linear-gradient(90deg, var(--lime), var(--green));
+    border-radius: 999px;
+    transition: width 0.35s ease;
+}
+
+.progress-gate {
+    background: linear-gradient(90deg, var(--yellow), var(--orange));
 }
 
 .error-bar {

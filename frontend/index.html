@@ -19,13 +19,18 @@
 
     <div class="input-card">
       <div class="url-row">
-        <input id="urlInput" type="text" placeholder="https://youtube.com/watch?v=..." />
+        <input id="urlInput" type="text" placeholder="https://youtube.com/watch?v=... or /live/..." />
         <button id="btn" onclick="summarize()">Summarize</button>
       </div>
       <div class="options">
+        <span class="opt-label">Mode:</span>
+        <button class="pill active" id="mode-normal" onclick="setMode('normal')">Normal</button>
+        <button class="pill pill-gate" id="mode-gate" onclick="setMode('gate')">GATE Exam</button>
+      </div>
+      <div class="options">
         <span class="opt-label">Detail:</span>
-        <button class="pill active" id="pill-brief" onclick="setDetail('brief')">Brief</button>
-        <button class="pill" id="pill-standard" onclick="setDetail('standard')">Standard</button>
+        <button class="pill" id="pill-brief" onclick="setDetail('brief')">Brief</button>
+        <button class="pill active" id="pill-standard" onclick="setDetail('standard')">Standard</button>
         <button class="pill" id="pill-deep" onclick="setDetail('deep')">Deep Dive</button>
       </div>
     </div>

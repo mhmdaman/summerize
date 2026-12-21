@@ -1,21 +1,80 @@
 const API_BASE = "http://localhost:8000";
 let detail = "standard";
+let mode = "normal";
 let summaryData = null;
+let progressTimer = null;
+let currentPercent = 0;
+
+function stopProgressTimer() {
+  if (progressTimer) {
+    clearInterval(progressTimer);
+    progressTimer = null;
+  }
+}
+
+function setMode(m) {
+  mode = m;
+  document.getElementById("mode-normal").classList.toggle("active", m === "normal");
+  document.getElementById("mode-gate").classList.toggle("active", m === "gate");
+}
 
 function setDetail(d) {
   detail = d;
-  document.querySelectorAll(".pill").forEach(p => p.classList.remove("active"));
+  document.querySelectorAll("#pill-brief, #pill-standard, #pill-deep").forEach(p => p.classList.remove("active"));
   document.getElementById("pill-" + d).classList.add("active");
 }
 
-function showStatus(msg) {
+function showStatus(msg, percent = null) {
   const el = document.getElementById("status");
+  if (percent !== null) {
+    currentPercent = Math.max(currentPercent, Math.min(100, Math.round(percent)));
+  }
+  const pctText = `${currentPercent}%`;
+  const fillClass = mode === "gate" ? "progress-fill progress-gate" : "progress-fill";
+
   el.className = "status-bar";
-  el.innerHTML = `<div class="spinner"></div><span>${msg}</span>`;
+  el.innerHTML = `
+    <div class="status-top">
+      <div class="status-msg"><div class="spinner"></div><span>${esc(msg)}</span></div>
+      <span class="progress-pct" id="progressPct">${pctText}</span>
+    </div>
+    <div class="progress-track">
+      <div class="${fillClass}" id="progressFill" style="width:${currentPercent}%"></div>
+    </div>`;
   document.getElementById("error").className = "hidden";
 }
 
+function updateProgressUI(percent, msg) {
+  currentPercent = Math.max(currentPercent, Math.min(100, Math.round(percent)));
+  const fill = document.getElementById("progressFill");
+  const pct = document.getElementById("progressPct");
+  const msgEl = document.querySelector("#status .status-msg span");
+  if (!fill || !pct || !msgEl) {
+    showStatus(msg, currentPercent);
+    return;
+  }
+  fill.style.width = `${currentPercent}%`;
+  pct.textContent = `${currentPercent}%`;
+  if (msg) msgEl.textContent = msg;
+}
+
+function startGeneratingTicker(baseMsg) {
+  stopProgressTimer();
+  const startedAt = Date.now();
+  progressTimer = setInterval(() => {
+    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
+    // Smoothly creep up toward 92% while the LLM is generating
+    const target = Math.min(92, Math.round(45 + 47 * (1 - Math.exp(-elapsed / 32))));
+    if (target > currentPercent) {
+      currentPercent = target;
+    }
+    updateProgressUI(currentPercent, `${baseMsg} (${elapsed}s)`);
+  }, 500);
+}
+
 function showError(msg) {
+  stopProgressTimer();
+  currentPercent = 0;
   const el = document.getElementById("error");
   el.className = "error-bar";
   el.textContent = "× " + msg;
@@ -23,6 +82,7 @@ function showError(msg) {
 }
 
 function hideStatus() {
+  stopProgressTimer();
   document.getElementById("status").className = "hidden";
 }
 
@@ -37,29 +97,76 @@ async function summarize() {
   const url = document.getElementById("urlInput").value.trim();
   if (!url) return showError("Paste a YouTube URL first.");
 
+  stopProgressTimer();
+  currentPercent = 0;
   document.getElementById("btn").disabled = true;
   document.getElementById("result").innerHTML = "";
-  showStatus("Fetching video info + transcript...");
+  showStatus("Starting...", 2);
 
   try {
-    const res = await fetch(`${API_BASE}/summarize`, {
+    const res = await fetch(`${API_BASE}/summarize/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, detail })
+      body: JSON.stringify({ url, detail, mode })
     });
 
     if (!res.ok) {
-      const err = await res.json();
-      throw new Error(err.detail || "Server error");
+      let errMsg = "Server error";
+      try {
+        const err = await res.json();
+        errMsg = err.detail || errMsg;
+      } catch (_) {}
+      throw new Error(errMsg);
     }
 
-    const data = await res.json();
-    summaryData = data.summary;
-    hideStatus();
-    render(data);
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    let finalData = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const events = buffer.split("\n\n");
+      buffer = events.pop() || "";
+
+      for (const evt of events) {
+        const line = evt.split("\n").find(l => l.startsWith("data: "));
+        if (!line) continue;
+        const payload = JSON.parse(line.slice(6));
+
+        if (payload.error) {
+          throw new Error(payload.error);
+        }
+        if (typeof payload.percent === "number") {
+          updateProgressUI(payload.percent, payload.stage || "Working...");
+        }
+        if (payload.generating) {
+          startGeneratingTicker(payload.stage || "Generating study notes...");
+        }
+        if (payload.result) {
+          finalData = payload.result;
+        }
+      }
+    }
+
+    if (!finalData) {
+      throw new Error("Stream ended before summary was returned.");
+    }
+
+    stopProgressTimer();
+    updateProgressUI(100, "Complete!");
+    summaryData = finalData.summary;
+    setTimeout(() => {
+      hideStatus();
+      render(finalData);
+    }, 250);
   } catch (e) {
     showError(e.message);
   } finally {
+    stopProgressTimer();
     document.getElementById("btn").disabled = false;
   }
 }
@@ -71,39 +178,89 @@ function render(data) {
     const s = data.summary;
   
     function formatBold(text) {
-      return String(text || "").replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
+      return esc(text).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
     }
+
+    const isGate = data.mode === "gate";
+    const pyqs = s.previousYearQuestions || [];
+    const formulaSheet = s.formulaSheet || [];
+
+    const ti = data.transcriptInfo || {};
+    const metaBadges = [];
+    if (ti.durationLabel && ti.durationLabel !== "Unknown") metaBadges.push(ti.durationLabel);
+    if (ti.wordCount) metaBadges.push(`${ti.wordCount.toLocaleString()} words`);
+    if (ti.model) metaBadges.push(ti.model.split("/").pop());
+    const transcriptWarning = ti.available === false
+      ? `<div class="no-print" style="margin:0.75rem 1.25rem 0;padding:8px 12px;border-left:3px solid #e9a800;background:#fffbeb;border-radius:0 6px 6px 0;font-size:13px;">
+           ⚠️ No transcript was available${ti.reason ? ` (${esc(ti.reason)})` : ""} — notes were generated from the video title and channel.
+         </div>`
+      : "";
+
+    const renderWorkedExample = (we) => {
+      if (!we || !we.problem) return "";
+      const steps = Array.isArray(we.steps) ? we.steps : [];
+      return `
+        <div class="worked-box">
+          <div class="box-label worked-label">Worked-Out Problem (Step-by-Step)</div>
+          <div class="worked-problem">${formatBold(we.problem)}</div>
+          ${we.given ? `<div class="worked-given"><strong>Given:</strong> ${formatBold(we.given)}</div>` : ""}
+          ${steps.length ? `<ol class="worked-steps">${steps.map(st => `<li>${formatBold(st)}</li>`).join("")}</ol>` : ""}
+          ${we.finalAnswer ? `<div class="worked-answer"><strong>Answer:</strong> ${formatBold(we.finalAnswer)}</div>` : ""}
+          ${we.shortcut ? `<div class="worked-shortcut"><strong>GATE Shortcut:</strong> ${formatBold(we.shortcut)}</div>` : ""}
+        </div>`;
+    };
+
+    const renderQuestionBadges = (item) => {
+      const chips = [];
+      if (item.year) chips.push(`<span class="q-chip q-year">${esc(item.year)}</span>`);
+      if (item.type) chips.push(`<span class="q-chip q-type">${esc(item.type)}</span>`);
+      if (item.difficulty) chips.push(`<span class="q-chip q-diff">${esc(item.difficulty)}</span>`);
+      return chips.length ? `<div class="q-meta">${chips.join("")}</div>` : "";
+    };
+
+    const renderOptions = (options) => {
+      if (!Array.isArray(options) || !options.length) return "";
+      return `<ul class="q-options">${options.map(opt => `<li>${formatBold(opt)}</li>`).join("")}</ul>`;
+    };
   
     document.getElementById("result").innerHTML = `
       <div class="result-card">
         <div class="result-header">
           <img class="thumb" src="${data.thumbnail}" alt="thumbnail" onerror="this.style.display='none'" />
           <div>
-            <div class="video-title">${esc(s.title)}</div>
-            <div class="video-channel">${esc(data.meta.channel)}</div>
+            <div class="video-title">${isGate ? `<span class="gate-badge">GATE EXAM</span> ` : ""}${esc(s.title)}</div>
+            <div class="video-channel">${esc(data.meta.channel)}${metaBadges.length ? ` • ${esc(metaBadges.join(" • "))}` : ""}</div>
           </div>
         </div>
+        ${transcriptWarning}
         <div class="tabs">
           <div class="tab active" id="tab-notes" onclick="switchTab('notes')">Study Notes</div>
+          ${pyqs.length ? `<div class="tab" id="tab-pyq" onclick="switchTab('pyq')">GATE PYQs (${pyqs.length})</div>` : ""}
           <div class="tab" id="tab-summary" onclick="switchTab('summary')">Quick Revision</div>
           <div class="tab" id="tab-questions" onclick="switchTab('questions')">Practice Q&A</div>
         </div>
         <div class="tab-content">
   
           <div class="pane active" id="pane-notes">
-            <div class="tldr">${esc(s.introduction)}</div>
+            <div class="tldr">${formatBold(s.introduction)}</div>
   
-            ${s.sections.map(sec => `
+            ${(s.sections || []).map(sec => `
               <div style="margin-top:1.5rem;">
                 <div class="section-label">${esc(sec.heading)}</div>
-                ${sec.subsections.map(sub => `
-                  <div style="margin-bottom:1.25rem;padding:12px;background:#f9f8f5;border-radius:8px;">
-                    <div style="font-size:14px;font-weight:700;margin-bottom:8px;">${esc(sub.subheading)}</div>
+                ${(sec.subsections || []).map(sub => `
+                  <div class="sub-card">
+                    <div style="font-size:15px;font-weight:700;margin-bottom:8px;">${esc(sub.subheading)}</div>
                     <div style="font-size:14px;line-height:1.8;">${formatBold(sub.content)}</div>
+
+                    ${sub.whyItWorks ? `
+                      <div class="why-box">
+                        <div class="box-label why-label">Why It Works (Intuition)</div>
+                        <div style="font-size:13px;margin-top:4px;line-height:1.65;">${formatBold(sub.whyItWorks)}</div>
+                      </div>` : ""}
   
                     ${sub.keyTerms && sub.keyTerms.length ? `
                       <div style="margin-top:10px;">
-                        <span style="font-size:11px;font-family:'DM Mono',monospace;color:#888;text-transform:uppercase;letter-spacing:0.08em;">Key Terms</span>
+                        <span class="box-label" style="color:#666;">Key Terms & Formulas</span>
                         <ul style="margin-top:6px;padding-left:16px;">
                           ${sub.keyTerms.map(t => `<li style="font-size:13px;margin-bottom:4px;">${formatBold(t)}</li>`).join("")}
                         </ul>
@@ -111,52 +268,89 @@ function render(data) {
   
                     ${sub.example ? `
                       <div style="margin-top:10px;padding:8px 12px;border-left:3px solid #378add;background:#f0f6ff;border-radius:0 6px 6px 0;">
-                        <span style="font-size:11px;font-family:'DM Mono',monospace;color:#1a5fb4;text-transform:uppercase;letter-spacing:0.08em;">Example</span>
+                        <span class="box-label" style="color:#1a5fb4;">Example / Analogy</span>
                         <div style="font-size:13px;margin-top:4px;line-height:1.6;">${formatBold(sub.example)}</div>
                       </div>` : ""}
+
+                    ${renderWorkedExample(sub.workedExample)}
   
                     ${sub.mnemonic ? `
                       <div style="margin-top:10px;padding:8px 12px;border-left:3px solid #e9a800;background:#fffbeb;border-radius:0 6px 6px 0;">
-                        <span style="font-size:11px;font-family:'DM Mono',monospace;color:#92600a;text-transform:uppercase;letter-spacing:0.08em;">Memory Trick</span>
-                        <div style="font-size:13px;margin-top:4px;line-height:1.6;">${esc(sub.mnemonic)}</div>
+                        <span class="box-label" style="color:#92600a;">Memory Trick</span>
+                        <div style="font-size:13px;margin-top:4px;line-height:1.6;">${formatBold(sub.mnemonic)}</div>
                       </div>` : ""}
   
                     ${sub.examQuestion ? `
                       <div style="margin-top:10px;padding:8px 12px;border-left:3px solid #2a9d5c;background:#f0faf5;border-radius:0 6px 6px 0;">
-                        <span style="font-size:11px;font-family:'DM Mono',monospace;color:#1e7a3c;text-transform:uppercase;letter-spacing:0.08em;">Exam Question</span>
-                        <div style="font-size:13px;margin-top:4px;line-height:1.6;font-style:italic;">${esc(sub.examQuestion)}</div>
+                        <span class="box-label" style="color:#1e7a3c;">Exam Trap Check</span>
+                        <div style="font-size:13px;margin-top:4px;line-height:1.6;font-style:italic;">${formatBold(sub.examQuestion)}</div>
                       </div>` : ""}
                   </div>
                 `).join("")}
               </div>
             `).join("")}
+
+            ${formulaSheet.length ? `
+              <div style="margin-top:1.5rem;" class="avoid-break">
+                <div class="section-label">Formula & Trap Sheet</div>
+                <div class="formula-list">
+                  ${formulaSheet.map(f => `
+                    <div class="formula-card">
+                      <div class="formula-name">${esc(f.name)}</div>
+                      <div class="formula-expr">${formatBold(f.formula)}</div>
+                      ${f.whenToUse ? `<div class="formula-meta"><strong>Use when:</strong> ${formatBold(f.whenToUse)}</div>` : ""}
+                      ${f.trap ? `<div class="formula-trap"><strong>Trap:</strong> ${formatBold(f.trap)}</div>` : ""}
+                    </div>
+                  `).join("")}
+                </div>
+              </div>` : ""}
   
             ${s.commonMistakes && s.commonMistakes.length ? `
-              <div style="margin-top:1.5rem;">
-                <div class="section-label">Common Mistakes</div>
+              <div style="margin-top:1.5rem;" class="avoid-break">
+                <div class="section-label">Common Mistakes & GATE Traps</div>
                 <ul style="padding-left:16px;">
-                  ${s.commonMistakes.map(m => `<li style="font-size:14px;margin-bottom:6px;line-height:1.6;">${esc(m)}</li>`).join("")}
+                  ${s.commonMistakes.map(m => `<li style="font-size:14px;margin-bottom:6px;line-height:1.6;">${formatBold(m)}</li>`).join("")}
                 </ul>
               </div>` : ""}
   
-            
-          <button class="copy-btn no-print" onclick="copyText()">Copy notes to clipboard</button>
-          <button class="copy-btn no-print" onclick="downloadPDF()">Download as PDF</button>
+            <button class="copy-btn no-print" onclick="copyText()">Copy notes to clipboard</button>
+            <button class="copy-btn no-print" onclick="downloadPDF()">Download as PDF</button>
+          </div>
+
+          ${pyqs.length ? `
+          <div class="pane" id="pane-pyq">
+            <div class="section-label">Previous Year & GATE-Style Questions</div>
+            <p class="pyq-note">Questions marked <strong>GATE-Style (PYQ Pattern)</strong> mirror real exam difficulty and format without guessing an uncertain year.</p>
+            ${pyqs.map((item, i) => `
+              <div class="question-card avoid-break">
+                ${renderQuestionBadges(item)}
+                <div style="font-size:14px;font-weight:700;margin-bottom:6px;">PYQ ${i + 1}. ${formatBold(item.question)}</div>
+                ${renderOptions(item.options)}
+                <div class="q-solution">
+                  <div style="margin-bottom:4px;"><strong>Answer:</strong> ${formatBold(item.answer)}</div>
+                  <div><strong>Step-by-Step Solution:</strong> ${formatBold(item.solution)}</div>
+                </div>
+              </div>
+            `).join("")}
+          </div>` : ""}
+
           <div class="pane" id="pane-summary">
             <div class="section-label">Key Concepts</div>
             <ul style="padding-left:16px;margin-bottom:1.25rem;">
-              ${(s.keyConceptsSummary || []).map(c => `<li style="font-size:14px;margin-bottom:6px;line-height:1.6;">${esc(c)}</li>`).join("")}
+              ${(s.keyConceptsSummary || []).map(c => `<li style="font-size:14px;margin-bottom:6px;line-height:1.6;">${formatBold(c)}</li>`).join("")}
             </ul>
             <div class="section-label">Quick Revision</div>
             <div class="tldr">${formatBold(s.quickRevisionSummary)}</div>
           </div>
   
           <div class="pane" id="pane-questions">
-            <div class="section-label">Practice Q&A</div>
+            <div class="section-label">${isGate ? "GATE-Level Practice Set" : "Practice Q&A"}</div>
             ${(s.practiceQuestions || []).map((item, i) => `
-              <div style="margin-bottom:1rem;padding:12px;background:#f9f8f5;border-radius:8px;">
-                <div style="font-size:14px;font-weight:600;margin-bottom:6px;">Q${i+1}. ${esc(item.q)}</div>
-                <div style="font-size:13px;color:#555;line-height:1.7;border-top:1px solid #e0dfd8;padding-top:6px;margin-top:6px;">${formatBold(item.a)}</div>
+              <div class="question-card avoid-break">
+                ${renderQuestionBadges(item)}
+                <div style="font-size:14px;font-weight:700;margin-bottom:6px;">Q${i+1}. ${formatBold(item.q)}</div>
+                ${renderOptions(item.options)}
+                <div class="q-solution">${formatBold(item.a)}</div>
               </div>
             `).join("")}
           </div>
@@ -171,12 +365,72 @@ function esc(str) {
 
 function copyText() {
   if (!summaryData) return;
-  const kps = summaryData.keyPoints.map(k => `${k.num}. ${k.point}`).join("\n");
-  const text = `TL;DR:\n${summaryData.tldr}\n\nKey Points:\n${kps}`;
-  navigator.clipboard.writeText(text).then(() => {
+  const s = summaryData;
+  const lines = [];
+  if (s.title) lines.push(s.title, "");
+  if (s.introduction) lines.push(s.introduction, "");
+  for (const sec of s.sections || []) {
+    lines.push(`## ${sec.heading}`);
+    for (const sub of sec.subsections || []) {
+      lines.push(`### ${sub.subheading}`, sub.content || "");
+      if (sub.whyItWorks) lines.push(`Why It Works: ${sub.whyItWorks}`);
+      if (sub.keyTerms && sub.keyTerms.length) {
+        lines.push("Key Terms:", ...sub.keyTerms.map(t => `- ${t}`));
+      }
+      if (sub.example) lines.push(`Example: ${sub.example}`);
+      if (sub.workedExample && sub.workedExample.problem) {
+        const we = sub.workedExample;
+        lines.push(`Worked Problem: ${we.problem}`);
+        if (we.given) lines.push(`Given: ${we.given}`);
+        if (Array.isArray(we.steps)) we.steps.forEach((st, i) => lines.push(`  ${i + 1}. ${st}`));
+        if (we.finalAnswer) lines.push(`Answer: ${we.finalAnswer}`);
+        if (we.shortcut) lines.push(`GATE Shortcut: ${we.shortcut}`);
+      }
+      if (sub.mnemonic) lines.push(`Memory Trick: ${sub.mnemonic}`);
+      if (sub.examQuestion) lines.push(`Exam Trap Check: ${sub.examQuestion}`);
+      lines.push("");
+    }
+  }
+  if (s.formulaSheet && s.formulaSheet.length) {
+    lines.push("## Formula & Trap Sheet");
+    for (const f of s.formulaSheet) {
+      lines.push(`- ${f.name}: ${f.formula}` + (f.whenToUse ? ` (When: ${f.whenToUse})` : "") + (f.trap ? ` [Trap: ${f.trap}]` : ""));
+    }
+    lines.push("");
+  }
+  if (s.commonMistakes && s.commonMistakes.length) {
+    lines.push("## Common Mistakes", ...s.commonMistakes.map(m => `- ${m}`), "");
+  }
+  if (s.previousYearQuestions && s.previousYearQuestions.length) {
+    lines.push("## GATE PYQs & Exam-Style Questions");
+    s.previousYearQuestions.forEach((item, i) => {
+      const tag = [item.year, item.type, item.difficulty].filter(Boolean).join(" | ");
+      lines.push(`PYQ ${i + 1}${tag ? ` [${tag}]` : ""}: ${item.question}`);
+      if (Array.isArray(item.options)) item.options.forEach(o => lines.push(`  ${o}`));
+      lines.push(`Answer: ${item.answer}`, `Solution: ${item.solution}`, "");
+    });
+  }
+  if (s.keyConceptsSummary && s.keyConceptsSummary.length) {
+    lines.push("## Key Concepts", ...s.keyConceptsSummary.map(c => `- ${c}`), "");
+  }
+  if (s.quickRevisionSummary) {
+    lines.push("## Quick Revision", s.quickRevisionSummary, "");
+  }
+  if (s.practiceQuestions && s.practiceQuestions.length) {
+    lines.push("## Practice Q&A");
+    s.practiceQuestions.forEach((item, i) => {
+      const tag = [item.type, item.difficulty].filter(Boolean).join(" | ");
+      lines.push(`Q${i + 1}${tag ? ` [${tag}]` : ""}. ${item.q}`);
+      if (Array.isArray(item.options)) item.options.forEach(o => lines.push(`  ${o}`));
+      lines.push(`A: ${item.a}`, "");
+    });
+  }
+  navigator.clipboard.writeText(lines.join("\n")).then(() => {
     const b = document.querySelector(".copy-btn");
-    b.textContent = "Copied!";
-    setTimeout(() => b.textContent = "Copy summary to clipboard", 1800);
+    if (b) {
+      b.textContent = "Copied!";
+      setTimeout(() => b.textContent = "Copy notes to clipboard", 1800);
+    }
   });
 }
 
