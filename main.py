@@ -24,12 +24,9 @@ app.add_middleware(
 DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 FALLBACK_MODELS = [
     "nvidia/nemotron-3.5-super-vl:free",
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-lightning:free",
-    "recursive/flint-v1.1:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
-    "z-ai/glm-5.3:free",
-    "google/gemma-4-31b-it:free",
 ]
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 
@@ -79,15 +76,15 @@ GATE_DETAIL_PROMPTS = {
 }
 
 DETAIL_MAX_TOKENS = {
-    "brief": 4500,
-    "standard": 8000,
-    "deep": 12000,
+    "brief": 2500,
+    "standard": 4000,
+    "deep": 6000,
 }
 
 GATE_DETAIL_MAX_TOKENS = {
-    "brief": 7000,
-    "standard": 12000,
-    "deep": 16000,
+    "brief": 3500,
+    "standard": 5500,
+    "deep": 8000,
 }
 
 SYSTEM_PROMPT = """You are an expert educational content writer. You convert YouTube video content (including long 1-hour+ lectures and live streams) into comprehensive, structured study documents like textbook notes.
@@ -212,6 +209,7 @@ Rules:
 - Cover the FULL video from beginning to end, not just the intro
 - No timestamps, no casual speech, no fillers
 - Bold key terms, formulas, and final results using **term** syntax
+- Keep each field crisp and high-signal so the ENTIRE JSON (including Key Concepts, Quick Revision, PYQs, and Practice Questions) finishes cleanly without truncation
 - Output pure valid JSON only — no markdown fences, no commentary outside JSON."""
 
 
@@ -323,11 +321,18 @@ async def call_openrouter(
     model: str,
     messages: list[dict],
     max_tokens: int,
-    timeout: float = 180.0,
+    timeout: float = 65.0,
     json_mode: bool = False,
 ) -> tuple[str | dict, str]:
     models_to_try = [model] + [m for m in FALLBACK_MODELS if m != model]
     errors = []
+    req_timeout = httpx.Timeout(timeout=timeout, connect=10.0)
+    headers = {
+        "Authorization": f"Bearer {api_key}",
+        "Content-Type": "application/json",
+        "HTTP-Referer": "http://localhost:3000",
+        "X-Title": "GrumpyDuck YouTube Summarizer",
+    }
 
     for candidate_model in models_to_try:
         payload = {
@@ -335,42 +340,36 @@ async def call_openrouter(
             "messages": messages,
             "max_tokens": max_tokens,
             "temperature": 0.3,
+            # Disable slow hidden thinking tokens for massive speedup (5x-10x faster)
+            "reasoning": {"enabled": False},
         }
         if json_mode:
             payload["response_format"] = {"type": "json_object"}
 
         try:
-            response = await client.post(
-                OPENROUTER_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": "http://localhost:3000",
-                    "X-Title": "GrumpyDuck YouTube Summarizer",
-                },
-                json=payload,
-                timeout=timeout,
-            )
+            response = await client.post(OPENROUTER_URL, headers=headers, json=payload, timeout=req_timeout)
         except Exception as exc:
             err_msg = f"{candidate_model}: {type(exc).__name__}"
             errors.append(err_msg)
             print(f"[FALLBACK] Request error on {candidate_model}: {exc}")
             continue
 
-        # If provider rejects response_format, retry same model without it
-        if json_mode and response.status_code == 400 and "response_format" in response.text.lower():
-            payload.pop("response_format", None)
-            response = await client.post(
-                OPENROUTER_URL,
-                headers={
-                    "Authorization": f"Bearer {api_key}",
-                    "Content-Type": "application/json",
-                    "HTTP-Referer": "http://localhost:3000",
-                    "X-Title": "GrumpyDuck YouTube Summarizer",
-                },
-                json=payload,
-                timeout=timeout,
-            )
+        # Retry without optional parameters if a specific provider rejects them
+        if response.status_code == 400:
+            low_text = response.text.lower()
+            retried = False
+            if "reasoning" in low_text and "reasoning" in payload:
+                payload.pop("reasoning", None)
+                retried = True
+            if json_mode and "response_format" in low_text and "response_format" in payload:
+                payload.pop("response_format", None)
+                retried = True
+            if retried:
+                try:
+                    response = await client.post(OPENROUTER_URL, headers=headers, json=payload, timeout=req_timeout)
+                except Exception as exc:
+                    errors.append(f"{candidate_model}: {type(exc).__name__}")
+                    continue
 
         try:
             data = response.json()
@@ -575,11 +574,16 @@ Detail level: {detail_instruction}{transcript_section}
 Generate the structured study document now as pure JSON."""
 
                 ai_stage = (
-                    f"Generating GATE Exam notes, worked problems & PYQs with {model.split('/')[-1]}..."
+                    "Transcribinggg & building your GATE study pack ✨"
                     if is_gate
-                    else f"Generating study notes with {model.split('/')[-1]}..."
+                    else "Transcribinggg & writing your notes ✨"
                 )
-                yield _sse_event({"percent": 55 if used_chunking else 45, "stage": ai_stage, "generating": True})
+                yield _sse_event({
+                    "percent": 55 if used_chunking else 45,
+                    "stage": ai_stage,
+                    "generating": True,
+                    "wordCount": transcript_info["wordCount"],
+                })
 
                 llm_task = asyncio.create_task(
                     call_openrouter(
@@ -591,7 +595,7 @@ Generate the structured study document now as pure JSON."""
                             {"role": "user", "content": user_message},
                         ],
                         max_tokens=max_tokens,
-                        timeout=240.0 if is_gate else 180.0,
+                        timeout=75.0 if is_gate else 55.0,
                         json_mode=True,
                     )
                 )
@@ -705,7 +709,7 @@ Generate the structured study document now as pure JSON."""
                 {"role": "user", "content": user_message},
             ],
             max_tokens=max_tokens,
-            timeout=240.0 if is_gate else 180.0,
+            timeout=75.0 if is_gate else 55.0,
             json_mode=True,
         )
 

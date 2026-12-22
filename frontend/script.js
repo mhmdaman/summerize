@@ -58,17 +58,31 @@ function updateProgressUI(percent, msg) {
   if (msg) msgEl.textContent = msg;
 }
 
-function startGeneratingTicker(baseMsg) {
+function estimateSeconds(wordCount) {
+  const baseTable = {
+    normal: { brief: 14, standard: 22, deep: 32 },
+    gate: { brief: 22, standard: 34, deep: 48 },
+  };
+  const base = (baseTable[mode] && baseTable[mode][detail]) || 24;
+  const wordBonus = wordCount ? Math.min(25, Math.round(wordCount / 450)) : 0;
+  return base + wordBonus;
+}
+
+function startGeneratingTicker(baseMsg, wordCount = 0) {
   stopProgressTimer();
   const startedAt = Date.now();
+  const totalEstSec = estimateSeconds(wordCount);
+
   progressTimer = setInterval(() => {
-    const elapsed = Math.floor((Date.now() - startedAt) / 1000);
-    // Smoothly creep up toward 92% while the LLM is generating
-    const target = Math.min(92, Math.round(45 + 47 * (1 - Math.exp(-elapsed / 32))));
+    const elapsed = (Date.now() - startedAt) / 1000;
+    const remaining = Math.max(0, Math.ceil(totalEstSec - elapsed));
+    // Smoothly track percentage against the estimated time, capping at 94% until complete
+    const target = Math.min(94, Math.round(45 + 49 * Math.min(elapsed / totalEstSec, 0.99)));
     if (target > currentPercent) {
       currentPercent = target;
     }
-    updateProgressUI(currentPercent, `${baseMsg} (${elapsed}s)`);
+    const timeLabel = remaining > 0 ? `~${remaining}s left` : "almost done!";
+    updateProgressUI(currentPercent, `${baseMsg} • ${timeLabel}`);
   }, 500);
 }
 
@@ -139,7 +153,7 @@ async function summarize() {
         updateProgressUI(payload.percent, payload.stage || "Working...");
       }
       if (payload.generating) {
-        startGeneratingTicker(payload.stage || "Generating study notes...");
+        startGeneratingTicker(payload.stage || "Transcribing & crafting notes...", payload.wordCount || 0);
       }
       if (payload.result) {
         finalData = payload.result;
@@ -201,7 +215,6 @@ function render(data) {
     const metaBadges = [];
     if (ti.durationLabel && ti.durationLabel !== "Unknown") metaBadges.push(ti.durationLabel);
     if (ti.wordCount) metaBadges.push(`${ti.wordCount.toLocaleString()} words`);
-    if (ti.model) metaBadges.push(ti.model.split("/").pop());
     const transcriptWarning = ti.available === false
       ? `<div class="no-print" style="margin:0.75rem 1.25rem 0;padding:8px 12px;border-left:3px solid #e9a800;background:#fffbeb;border-radius:0 6px 6px 0;font-size:13px;">
            ⚠️ No transcript was available${ti.reason ? ` (${esc(ti.reason)})` : ""} — notes were generated from the video title and channel.<br/>
