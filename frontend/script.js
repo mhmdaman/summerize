@@ -189,7 +189,22 @@ async function summarize() {
     }
 
     if (!finalData) {
-      throw new Error("Stream ended before summary was returned.");
+      // Automatic fallback to non-streaming /summarize if Render or mobile proxy dropped the SSE stream
+      updateProgressUI(Math.max(currentPercent, 60), "Reconnecting & finishing your notes...");
+      const fallbackRes = await fetch(`${API_BASE}/summarize`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ url, detail, mode, manualTranscript: manualTranscript || null })
+      });
+      if (!fallbackRes.ok) {
+        let errMsg = "Stream ended before summary was returned.";
+        try {
+          const err = await fallbackRes.json();
+          errMsg = err.detail || errMsg;
+        } catch (_) {}
+        throw new Error(errMsg);
+      }
+      finalData = await fallbackRes.json();
     }
 
     stopProgressTimer();
@@ -262,6 +277,13 @@ function render(data) {
   
     document.getElementById("result").innerHTML = `
       <div class="result-card">
+        <div class="pdf-watermark" aria-hidden="true">
+          <pre class="pdf-duck">    ___
+ __(¬■_■)&gt;
+\\ &lt;_.  )
+ \`--- - '</pre>
+          <span class="pdf-wm-text">grumpyduck</span>
+        </div>
         <div class="result-header">
           <img class="thumb" src="${data.thumbnail}" alt="thumbnail" onerror="this.style.display='none'" />
           <div>

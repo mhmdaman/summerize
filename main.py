@@ -600,9 +600,9 @@ Generate the structured study document now as pure JSON."""
                     )
                 )
 
-                # Send periodic SSE keep-alive events so Render/proxies don't drop idle streams
+                # Send frequent SSE keep-alive events so Render/mobile proxies don't drop streams
                 while not llm_task.done():
-                    await asyncio.wait([llm_task], timeout=10.0)
+                    await asyncio.wait([llm_task], timeout=5.0)
                     if not llm_task.done():
                         yield _sse_event({"heartbeat": True})
 
@@ -637,6 +637,7 @@ Generate the structured study document now as pure JSON."""
         media_type="text/event-stream",
         headers={
             "Cache-Control": "no-cache",
+            "Connection": "keep-alive",
             "X-Accel-Buffering": "no",
         },
     )
