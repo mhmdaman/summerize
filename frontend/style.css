@@ -1,4 +1,4 @@
-@import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Patrick+Hand&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Fredoka+One&family=Inter:wght@300;400;600&family=Patrick+Hand&display=swap');
 
 :root {
     --bg: #e8f4e8;
@@ -479,7 +479,11 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
 .tab:hover { background: rgba(139,195,74,0.15); color: var(--ink); }
 .tab.active { color: var(--ink); border-bottom: 3px solid var(--ink); background: var(--white); }
 
-.tab-content { padding: 1.25rem; }
+.tab-content {
+    padding: 1.25rem;
+    font-family: 'Inter', sans-serif;
+    font-weight: 300;
+}
 .pane { display: none; }
 .pane.active { display: block; }
 
@@ -501,7 +505,8 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
     font-size: 15px;
     line-height: 1.7;
     margin-bottom: 1.25rem;
-    font-family: 'Patrick Hand', cursive;
+    font-family: 'Inter', sans-serif;
+    font-weight: 300;
 }
 
 .copy-btn {
@@ -592,7 +597,20 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
   .input-card { display: none !important; }
   .pane { display: block !important; }
   .result-card { border: none !important; box-shadow: none !important; }
-  body { background: white !important; background-image: none !important; }
+  body {
+    background: white !important;
+    background-image: none !important;
+    font-family: 'Inter', sans-serif !important;
+    font-weight: 300 !important;
+  }
+  .result-card,
+  .result-card *:not(.pdf-duck) {
+    font-family: 'Inter', sans-serif !important;
+    font-weight: 300;
+  }
+  .result-card strong {
+    font-weight: 600;
+  }
   body::before { display: none !important; }
   body::after { display: none !important; }
   .pdf-watermark {
