@@ -126,6 +126,26 @@ async function summarize() {
     let buffer = "";
     let finalData = null;
 
+    const processEvent = (evt) => {
+      const line = evt.split("\n").find(l => l.startsWith("data: "));
+      if (!line) return;
+      const payload = JSON.parse(line.slice(6));
+
+      if (payload.heartbeat) return;
+      if (payload.error) {
+        throw new Error(payload.error);
+      }
+      if (typeof payload.percent === "number") {
+        updateProgressUI(payload.percent, payload.stage || "Working...");
+      }
+      if (payload.generating) {
+        startGeneratingTicker(payload.stage || "Generating study notes...");
+      }
+      if (payload.result) {
+        finalData = payload.result;
+      }
+    };
+
     while (true) {
       const { value, done } = await reader.read();
       if (done) break;
@@ -135,23 +155,12 @@ async function summarize() {
       buffer = events.pop() || "";
 
       for (const evt of events) {
-        const line = evt.split("\n").find(l => l.startsWith("data: "));
-        if (!line) continue;
-        const payload = JSON.parse(line.slice(6));
-
-        if (payload.error) {
-          throw new Error(payload.error);
-        }
-        if (typeof payload.percent === "number") {
-          updateProgressUI(payload.percent, payload.stage || "Working...");
-        }
-        if (payload.generating) {
-          startGeneratingTicker(payload.stage || "Generating study notes...");
-        }
-        if (payload.result) {
-          finalData = payload.result;
-        }
+        processEvent(evt);
       }
+    }
+
+    if (buffer.trim()) {
+      processEvent(buffer);
     }
 
     if (!finalData) {

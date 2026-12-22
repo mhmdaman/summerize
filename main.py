@@ -2,6 +2,7 @@ from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
+import asyncio
 import httpx
 import os
 import json
@@ -574,18 +575,28 @@ Generate the structured study document now as pure JSON."""
                 )
                 yield _sse_event({"percent": 55 if used_chunking else 45, "stage": ai_stage, "generating": True})
 
-                summary, used_model = await call_openrouter(
-                    client=client,
-                    api_key=api_key,
-                    model=model,
-                    messages=[
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_message},
-                    ],
-                    max_tokens=max_tokens,
-                    timeout=240.0 if is_gate else 180.0,
-                    json_mode=True,
+                llm_task = asyncio.create_task(
+                    call_openrouter(
+                        client=client,
+                        api_key=api_key,
+                        model=model,
+                        messages=[
+                            {"role": "system", "content": system_prompt},
+                            {"role": "user", "content": user_message},
+                        ],
+                        max_tokens=max_tokens,
+                        timeout=240.0 if is_gate else 180.0,
+                        json_mode=True,
+                    )
                 )
+
+                # Send periodic SSE keep-alive events so Render/proxies don't drop idle streams
+                while not llm_task.done():
+                    await asyncio.wait([llm_task], timeout=10.0)
+                    if not llm_task.done():
+                        yield _sse_event({"heartbeat": True})
+
+                summary, used_model = await llm_task
 
             yield _sse_event({"percent": 95, "stage": "Finalizing study notes..."})
             result = {
