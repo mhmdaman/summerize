@@ -1,4 +1,7 @@
-const API_BASE = "";
+const RENDER_BACKEND = "https://summerize.onrender.com";
+const isLocal = window.location.hostname === "localhost" || window.location.hostname === "127.0.0.1";
+const isRender = window.location.hostname.endsWith("onrender.com");
+const API_BASE = isLocal || isRender ? "" : RENDER_BACKEND;
 let detail = "standard";
 let mode = "normal";
 let summaryData = null;
@@ -502,6 +505,10 @@ function copyText() {
 }
 
 document.addEventListener("DOMContentLoaded", () => {
+  // Silently wake up the Render backend as soon as the page opens on Netlify
+  if (API_BASE) {
+    fetch(`${API_BASE}/health`).catch(() => {});
+  }
   document.getElementById("urlInput").addEventListener("keydown", e => {
     if (e.key === "Enter") summarize();
   });
