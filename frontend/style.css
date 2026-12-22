@@ -172,6 +172,23 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
 .pill-gate.active,
 .pill-exam.active { background: var(--orange); color: var(--ink); }
 
+.mode-select {
+    font-family: 'Fredoka One', cursive;
+    font-size: 13px;
+    padding: 6px 14px;
+    border-radius: 20px;
+    border: var(--border);
+    background: var(--lime);
+    color: var(--ink);
+    cursor: pointer;
+    box-shadow: 3px 3px 0 var(--ink);
+    outline: none;
+}
+
+.mode-select.exam-active {
+    background: var(--orange);
+}
+
 .transcript-details {
     margin-top: 12px;
     font-size: 13px;

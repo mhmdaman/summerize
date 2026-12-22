@@ -6,7 +6,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fredoka+One&family=Patrick+Hand&display=swap" rel="stylesheet">
   <title>Summerizer</title>
-  <link rel="stylesheet" href="style.css?v=6" />
+  <link rel="stylesheet" href="style.css?v=7" />
 </head>
 <body>
   <div class="container">
@@ -24,13 +24,15 @@
       </div>
       <div class="options">
         <span class="opt-label">Mode:</span>
-        <button class="pill active" id="mode-normal" onclick="setMode('normal')">Normal</button>
-        <button class="pill pill-exam" id="mode-gate" onclick="setMode('gate')">GATE Exam</button>
-        <button class="pill pill-exam" id="mode-ktu" onclick="setMode('ktu')">KTU University</button>
-        <button class="pill pill-exam" id="mode-upsc" onclick="setMode('upsc')">UPSC</button>
-        <button class="pill pill-exam" id="mode-neet" onclick="setMode('neet')">NEET</button>
-        <button class="pill pill-exam" id="mode-jee" onclick="setMode('jee')">JEE</button>
-        <button class="pill pill-exam" id="mode-keam" onclick="setMode('keam')">KEAM</button>
+        <select id="modeSelect" class="mode-select" onchange="setMode(this.value)">
+          <option value="normal" selected>Normal</option>
+          <option value="gate">GATE Exam</option>
+          <option value="ktu">KTU University</option>
+          <option value="upsc">UPSC</option>
+          <option value="neet">NEET</option>
+          <option value="jee">JEE</option>
+          <option value="keam">KEAM</option>
+        </select>
       </div>
       <div class="options">
         <span class="opt-label">Detail:</span>
@@ -48,6 +50,6 @@
     <div id="error" class="hidden"></div>
     <div id="result"></div>
   </div>
-  <script src="script.js?v=6"></script>
+  <script src="script.js?v=7"></script>
 </body>
 </html>

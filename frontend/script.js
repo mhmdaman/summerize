@@ -23,9 +23,11 @@ const EXAM_LABELS = {
 
 function setMode(m) {
   mode = m;
-  document.querySelectorAll("[id^='mode-']").forEach(btn => {
-    btn.classList.toggle("active", btn.id === "mode-" + m);
-  });
+  const sel = document.getElementById("modeSelect");
+  if (sel) {
+    sel.value = m;
+    sel.classList.toggle("exam-active", m !== "normal");
+  }
 }
 
 function setDetail(d) {
