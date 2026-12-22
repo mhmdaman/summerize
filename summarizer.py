@@ -1,7 +1,27 @@
 from youtube_transcript_api import YouTubeTranscriptApi
 from youtube_transcript_api._errors import TranscriptsDisabled, NoTranscriptFound
 import httpx
+import os
 import re
+
+
+def _build_proxy_config():
+    """Return a youtube-transcript-api proxy config when proxy env vars are set."""
+    try:
+        from youtube_transcript_api.proxies import WebshareProxyConfig, GenericProxyConfig
+    except ImportError:
+        return None
+
+    ws_user = (os.getenv("WEBSHARE_PROXY_USERNAME") or "").strip()
+    ws_pass = (os.getenv("WEBSHARE_PROXY_PASSWORD") or "").strip()
+    if ws_user and ws_pass:
+        return WebshareProxyConfig(proxy_username=ws_user, proxy_password=ws_pass)
+
+    proxy_url = (os.getenv("PROXY_URL") or "").strip()
+    if proxy_url:
+        return GenericProxyConfig(http_url=proxy_url, https_url=proxy_url)
+
+    return None
 
 
 def extract_video_id(url: str) -> str | None:
@@ -83,11 +103,12 @@ def _empty_transcript(reason: str = "") -> dict:
 
 
 def fetch_transcript_data(video_id: str) -> dict:
-    """Fetch transcript using youtube-transcript-api v1.x (with v0 fallback)."""
-    # v1.x API: YouTubeTranscriptApi().list() / .fetch()
+    """Fetch transcript using youtube-transcript-api v1.x (with optional proxy & v0 fallback)."""
+    # v1.x API: YouTubeTranscriptApi(proxy_config=...).list() / .fetch()
     if hasattr(YouTubeTranscriptApi, "list"):
         try:
-            api = YouTubeTranscriptApi()
+            proxy_config = _build_proxy_config()
+            api = YouTubeTranscriptApi(proxy_config=proxy_config) if proxy_config else YouTubeTranscriptApi()
             transcript_list = api.list(video_id)
 
             chosen = None
@@ -126,7 +147,12 @@ def fetch_transcript_data(video_id: str) -> dict:
         except NoTranscriptFound:
             return _empty_transcript("No transcript found (live streams may not have captions yet).")
         except Exception as e:
-            return _empty_transcript(f"Could not fetch transcript: {e}")
+            msg = str(e)
+            if "blocking requests from your IP" in msg or "IpBlocked" in type(e).__name__ or "RequestBlocked" in type(e).__name__:
+                return _empty_transcript(
+                    "YouTube blocked this server's IP. Configure WEBSHARE_PROXY_USERNAME / WEBSHARE_PROXY_PASSWORD (or PROXY_URL) on Render."
+                )
+            return _empty_transcript(f"Could not fetch transcript: {msg}")
 
     # Legacy v0.x fallback
     try:

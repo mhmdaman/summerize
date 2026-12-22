@@ -43,6 +43,24 @@ class SummarizeRequest(BaseModel):
     detail: str = "standard"
     mode: str = "normal"
     model: str | None = None
+    manualTranscript: str | None = None
+
+
+def _build_manual_transcript_info(raw_text: str) -> dict:
+    # Strip timestamp lines like "0:12" or "1:02:45" copied from YouTube's transcript panel
+    cleaned = re.sub(r"^\s*\d{1,2}:\d{2}(?::\d{2})?\s*$", "", raw_text, flags=re.MULTILINE)
+    cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    word_count = len(cleaned.split()) if cleaned else 0
+    est_mins = round(word_count / 150) if word_count else 0
+    return {
+        "text": cleaned,
+        "durationSeconds": est_mins * 60,
+        "durationLabel": f"~{est_mins}m" if est_mins > 0 else "Pasted",
+        "wordCount": word_count,
+        "language": "manual",
+        "isGenerated": False,
+        "available": bool(cleaned),
+    }
 
 
 DETAIL_PROMPTS = {
@@ -467,20 +485,29 @@ async def summarize_stream(req: SummarizeRequest):
             yield _sse_event({"percent": 15, "stage": "Fetching video info..."})
             meta = await fetch_video_meta(video_id)
 
-            yield _sse_event({"percent": 25, "stage": "Fetching full YouTube transcript..."})
-            transcript_info = fetch_transcript_data(video_id)
-            transcript_text = transcript_info["text"]
-
-            if transcript_text:
+            manual_text = (req.manualTranscript or "").strip()
+            if manual_text:
+                transcript_info = _build_manual_transcript_info(manual_text)
+                transcript_text = transcript_info["text"]
                 yield _sse_event({
                     "percent": 35,
-                    "stage": f"Transcript loaded ({transcript_info['durationLabel']}, {transcript_info['wordCount']:,} words).",
+                    "stage": f"Using pasted transcript ({transcript_info['wordCount']:,} words).",
                 })
             else:
-                yield _sse_event({
-                    "percent": 35,
-                    "stage": "No transcript found — generating from title & channel...",
-                })
+                yield _sse_event({"percent": 25, "stage": "Fetching full YouTube transcript..."})
+                transcript_info = fetch_transcript_data(video_id)
+                transcript_text = transcript_info["text"]
+
+                if transcript_text:
+                    yield _sse_event({
+                        "percent": 35,
+                        "stage": f"Transcript loaded ({transcript_info['durationLabel']}, {transcript_info['wordCount']:,} words).",
+                    })
+                else:
+                    yield _sse_event({
+                        "percent": 35,
+                        "stage": "No transcript found — generating from title & channel...",
+                    })
 
             async with httpx.AsyncClient() as client:
                 used_chunking = False
@@ -614,7 +641,8 @@ async def summarize(req: SummarizeRequest):
     max_tokens = GATE_DETAIL_MAX_TOKENS[detail_key] if is_gate else DETAIL_MAX_TOKENS[detail_key]
 
     meta = await fetch_video_meta(video_id)
-    transcript_info = fetch_transcript_data(video_id)
+    manual_text = (req.manualTranscript or "").strip()
+    transcript_info = _build_manual_transcript_info(manual_text) if manual_text else fetch_transcript_data(video_id)
     transcript_text = transcript_info["text"]
 
     async with httpx.AsyncClient() as client:

@@ -95,6 +95,8 @@ function switchTab(tab) {
 
 async function summarize() {
   const url = document.getElementById("urlInput").value.trim();
+  const manualTranscriptEl = document.getElementById("transcriptInput");
+  const manualTranscript = manualTranscriptEl ? manualTranscriptEl.value.trim() : "";
   if (!url) return showError("Paste a YouTube URL first.");
 
   stopProgressTimer();
@@ -107,7 +109,7 @@ async function summarize() {
     const res = await fetch(`${API_BASE}/summarize/stream`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url, detail, mode })
+      body: JSON.stringify({ url, detail, mode, manualTranscript: manualTranscript || null })
     });
 
     if (!res.ok) {
@@ -193,7 +195,8 @@ function render(data) {
     if (ti.model) metaBadges.push(ti.model.split("/").pop());
     const transcriptWarning = ti.available === false
       ? `<div class="no-print" style="margin:0.75rem 1.25rem 0;padding:8px 12px;border-left:3px solid #e9a800;background:#fffbeb;border-radius:0 6px 6px 0;font-size:13px;">
-           ⚠️ No transcript was available${ti.reason ? ` (${esc(ti.reason)})` : ""} — notes were generated from the video title and channel.
+           ⚠️ No transcript was available${ti.reason ? ` (${esc(ti.reason)})` : ""} — notes were generated from the video title and channel.<br/>
+           <strong>Free fix:</strong> Open <em>"Optional: Paste YouTube transcript"</em> above, paste the transcript from YouTube ("Show transcript"), and click Summarize again.
          </div>`
       : "";
 
