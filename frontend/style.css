@@ -492,17 +492,33 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
   .result-card { border: none !important; box-shadow: none !important; }
   body { background: white !important; background-image: none !important; }
   body::before { display: none !important; }
-  body::after {
-    content: '🦆 GRUMPYDUCK';
-    display: block;
-    font-family: 'Fredoka One', cursive;
-    font-size: 18px;
-    text-align: center;
-    margin-bottom: 16px;
-    letter-spacing: 2px;
-  }
+  body::after { display: none !important; }
   @page {
-    margin: 1cm;
+    margin: 1.4cm 1cm 1cm;
     size: A4;
+    @top-left {
+      content: 'GRUMPYDUCK';
+      font-family: 'Fredoka One', cursive;
+      font-size: 11px;
+      letter-spacing: 1px;
+      color: #2a2a2a;
+      vertical-align: bottom;
+      padding-bottom: 6px;
+    }
+    @top-center {
+      content: '';
+    }
+    @top-right {
+      content: '';
+    }
+    @bottom-left {
+      content: '';
+    }
+    @bottom-center {
+      content: '';
+    }
+    @bottom-right {
+      content: '';
+    }
   }
 }

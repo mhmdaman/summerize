@@ -688,3 +688,10 @@ def health():
     model = (os.getenv("OPENROUTER_MODEL") or DEFAULT_MODEL).strip()
     key_set = bool((os.getenv("OPENROUTER_API_KEY") or "").strip()) and os.getenv("OPENROUTER_API_KEY") != "your_key_here"
     return {"status": "ok", "model": model, "apiKeyConfigured": key_set}
+
+
+from pathlib import Path
+from fastapi.staticfiles import StaticFiles
+
+frontend = Path(__file__).resolve().parent / "frontend"
+app.mount("/", StaticFiles(directory=frontend, html=True), name="frontend")

@@ -1,4 +1,4 @@
-const API_BASE = "http://localhost:8000";
+const API_BASE = "";
 let detail = "standard";
 let mode = "normal";
 let summaryData = null;
@@ -181,9 +181,10 @@ function render(data) {
       return esc(text).replace(/\*\*(.*?)\*\*/g, "<strong>$1</strong>");
     }
 
+    const asArray = (v) => (Array.isArray(v) ? v : []);
     const isGate = data.mode === "gate";
-    const pyqs = s.previousYearQuestions || [];
-    const formulaSheet = s.formulaSheet || [];
+    const pyqs = asArray(s.previousYearQuestions);
+    const formulaSheet = asArray(s.formulaSheet);
 
     const ti = data.transcriptInfo || {};
     const metaBadges = [];
@@ -244,10 +245,10 @@ function render(data) {
           <div class="pane active" id="pane-notes">
             <div class="tldr">${formatBold(s.introduction)}</div>
   
-            ${(s.sections || []).map(sec => `
+            ${asArray(s.sections).map(sec => `
               <div style="margin-top:1.5rem;">
                 <div class="section-label">${esc(sec.heading)}</div>
-                ${(sec.subsections || []).map(sub => `
+                ${asArray(sec.subsections).map(sub => `
                   <div class="sub-card">
                     <div style="font-size:15px;font-weight:700;margin-bottom:8px;">${esc(sub.subheading)}</div>
                     <div style="font-size:14px;line-height:1.8;">${formatBold(sub.content)}</div>
@@ -258,7 +259,7 @@ function render(data) {
                         <div style="font-size:13px;margin-top:4px;line-height:1.65;">${formatBold(sub.whyItWorks)}</div>
                       </div>` : ""}
   
-                    ${sub.keyTerms && sub.keyTerms.length ? `
+                    ${Array.isArray(sub.keyTerms) && sub.keyTerms.length ? `
                       <div style="margin-top:10px;">
                         <span class="box-label" style="color:#666;">Key Terms & Formulas</span>
                         <ul style="margin-top:6px;padding-left:16px;">
@@ -305,7 +306,7 @@ function render(data) {
                 </div>
               </div>` : ""}
   
-            ${s.commonMistakes && s.commonMistakes.length ? `
+            ${Array.isArray(s.commonMistakes) && s.commonMistakes.length ? `
               <div style="margin-top:1.5rem;" class="avoid-break">
                 <div class="section-label">Common Mistakes & GATE Traps</div>
                 <ul style="padding-left:16px;">
@@ -337,7 +338,7 @@ function render(data) {
           <div class="pane" id="pane-summary">
             <div class="section-label">Key Concepts</div>
             <ul style="padding-left:16px;margin-bottom:1.25rem;">
-              ${(s.keyConceptsSummary || []).map(c => `<li style="font-size:14px;margin-bottom:6px;line-height:1.6;">${formatBold(c)}</li>`).join("")}
+              ${asArray(s.keyConceptsSummary).map(c => `<li style="font-size:14px;margin-bottom:6px;line-height:1.6;">${formatBold(c)}</li>`).join("")}
             </ul>
             <div class="section-label">Quick Revision</div>
             <div class="tldr">${formatBold(s.quickRevisionSummary)}</div>
@@ -345,7 +346,7 @@ function render(data) {
   
           <div class="pane" id="pane-questions">
             <div class="section-label">${isGate ? "GATE-Level Practice Set" : "Practice Q&A"}</div>
-            ${(s.practiceQuestions || []).map((item, i) => `
+            ${asArray(s.practiceQuestions).map((item, i) => `
               <div class="question-card avoid-break">
                 ${renderQuestionBadges(item)}
                 <div style="font-size:14px;font-weight:700;margin-bottom:6px;">Q${i+1}. ${formatBold(item.q)}</div>
