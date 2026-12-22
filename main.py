@@ -21,10 +21,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
+DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
 FALLBACK_MODELS = [
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-super-vl:free",
     "nvidia/nemotron-3.5-lightning:free",
+    "recursive/flint-v1.1:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
     "z-ai/glm-5.3:free",
     "google/gemma-4-31b-it:free",
@@ -325,7 +327,7 @@ async def call_openrouter(
     json_mode: bool = False,
 ) -> tuple[str | dict, str]:
     models_to_try = [model] + [m for m in FALLBACK_MODELS if m != model]
-    last_error = None
+    errors = []
 
     for candidate_model in models_to_try:
         payload = {
@@ -350,8 +352,9 @@ async def call_openrouter(
                 timeout=timeout,
             )
         except Exception as exc:
-            last_error = f"Request error on {candidate_model}: {exc}"
-            print(f"[FALLBACK] {last_error}")
+            err_msg = f"{candidate_model}: {type(exc).__name__}"
+            errors.append(err_msg)
+            print(f"[FALLBACK] Request error on {candidate_model}: {exc}")
             continue
 
         # If provider rejects response_format, retry same model without it
@@ -372,7 +375,7 @@ async def call_openrouter(
         try:
             data = response.json()
         except Exception:
-            last_error = f"OpenRouter returned invalid JSON (HTTP {response.status_code}) for {candidate_model}."
+            errors.append(f"{candidate_model}: invalid JSON HTTP {response.status_code}")
             continue
 
         if response.status_code >= 400 or "error" in data:
@@ -385,6 +388,8 @@ async def call_openrouter(
             else:
                 err_msg = str(err or response.text)
 
+            short_err = f"{candidate_model}: HTTP {response.status_code}"
+            errors.append(short_err)
             last_error = f"OpenRouter error ({response.status_code}) on {candidate_model}: {err_msg}"
             # Fall back on provider outages / degraded functions / rate limits
             if response.status_code in (400, 429, 500, 502, 503, 504):
@@ -394,13 +399,13 @@ async def call_openrouter(
 
         choices = data.get("choices") or []
         if not choices:
-            last_error = f"OpenRouter returned no choices for {candidate_model}."
+            errors.append(f"{candidate_model}: no choices")
             continue
 
         finish_reason = choices[0].get("finish_reason")
         content = choices[0].get("message", {}).get("content") or ""
         if not content.strip():
-            last_error = f"Model {candidate_model} returned an empty response (finish_reason={finish_reason})."
+            errors.append(f"{candidate_model}: empty (finish={finish_reason})")
             continue
 
         if finish_reason == "length":
@@ -414,12 +419,13 @@ async def call_openrouter(
                 print(f"[FALLBACK] Invalid JSON from {candidate_model} (len={len(content)}, finish={finish_reason}): {e}")
                 print("HEAD:", content[:300])
                 print("TAIL:", content[-300:])
-                last_error = f"Failed to parse {candidate_model} response as JSON ({e.msg})."
+                errors.append(f"{candidate_model}: bad JSON ({e.msg})")
                 continue
 
         return content.strip(), candidate_model
 
-    raise HTTPException(status_code=502, detail=last_error or "All OpenRouter models failed.")
+    summary_err = " | ".join(errors) if errors else "All OpenRouter models failed."
+    raise HTTPException(status_code=502, detail=f"All models failed: {summary_err}")
 
 
 async def condense_long_transcript(
