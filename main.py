@@ -21,10 +21,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-DEFAULT_MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+DEFAULT_MODEL = "nvidia/nemotron-3.5-super-vl:free"
 FALLBACK_MODELS = [
-    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-super-vl:free",
+    "nvidia/nemotron-3-ultra-550b-a55b:free",
     "nvidia/nemotron-3.5-lightning:free",
     "recursive/flint-v1.1:free",
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
@@ -391,8 +391,8 @@ async def call_openrouter(
             short_err = f"{candidate_model}: HTTP {response.status_code}"
             errors.append(short_err)
             last_error = f"OpenRouter error ({response.status_code}) on {candidate_model}: {err_msg}"
-            # Fall back on provider outages / degraded functions / rate limits
-            if response.status_code in (400, 429, 500, 502, 503, 504):
+            # Fall back on provider outages / missing endpoints / degraded functions / rate limits
+            if response.status_code in (400, 404, 429, 500, 502, 503, 504):
                 print(f"[FALLBACK] {last_error}")
                 continue
             raise HTTPException(status_code=502, detail=last_error)
