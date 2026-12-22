@@ -126,85 +126,79 @@ async function summarize() {
 
   stopProgressTimer();
   currentPercent = 0;
+  let tickerStarted = false;
   document.getElementById("btn").disabled = true;
   document.getElementById("result").innerHTML = "";
   showStatus("Starting...", 2);
 
   try {
-    const res = await fetch(`${API_BASE}/summarize/stream`, {
+    const startRes = await fetch(`${API_BASE}/summarize/start`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ url, detail, mode, manualTranscript: manualTranscript || null })
     });
 
-    if (!res.ok) {
-      let errMsg = "Server error";
+    if (!startRes.ok) {
+      let errMsg = `Server error (${startRes.status})`;
       try {
-        const err = await res.json();
+        const err = await startRes.json();
         errMsg = err.detail || errMsg;
       } catch (_) {}
       throw new Error(errMsg);
     }
 
-    const reader = res.body.getReader();
-    const decoder = new TextDecoder();
-    let buffer = "";
+    const { jobId } = await startRes.json();
     let finalData = null;
+    let consecutiveNetErrors = 0;
 
-    const processEvent = (evt) => {
-      const line = evt.split("\n").find(l => l.startsWith("data: "));
-      if (!line) return;
-      const payload = JSON.parse(line.slice(6));
+    while (!finalData) {
+      await new Promise(r => setTimeout(r, 1200));
 
-      if (payload.heartbeat) return;
-      if (payload.error) {
-        throw new Error(payload.error);
+      let statusData;
+      try {
+        const pollRes = await fetch(`${API_BASE}/summarize/status/${jobId}`);
+        if (!pollRes.ok) {
+          let errMsg = `Server error (${pollRes.status})`;
+          try {
+            const err = await pollRes.json();
+            errMsg = err.detail || errMsg;
+          } catch (_) {}
+          if (pollRes.status === 404) throw new Error(errMsg);
+          throw new Error(errMsg);
+        }
+        statusData = await pollRes.json();
+        consecutiveNetErrors = 0;
+      } catch (pollErr) {
+        if (pollErr.message && pollErr.message.includes("Job expired")) {
+          throw pollErr;
+        }
+        consecutiveNetErrors++;
+        if (consecutiveNetErrors >= 6) {
+          throw pollErr;
+        }
+        continue;
       }
-      if (typeof payload.percent === "number") {
-        updateProgressUI(payload.percent, payload.stage || "Working...");
-      }
-      if (payload.generating) {
-        startGeneratingTicker(payload.stage || "Transcribing & crafting notes...", payload.wordCount || 0);
-      }
-      if (payload.result) {
-        finalData = payload.result;
-      }
-    };
 
-    while (true) {
-      const { value, done } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-
-      const events = buffer.split("\n\n");
-      buffer = events.pop() || "";
-
-      for (const evt of events) {
-        processEvent(evt);
+      if (statusData.error) {
+        throw new Error(statusData.error);
       }
-    }
 
-    if (buffer.trim()) {
-      processEvent(buffer);
-    }
-
-    if (!finalData) {
-      // Automatic fallback to non-streaming /summarize if Render or mobile proxy dropped the SSE stream
-      updateProgressUI(Math.max(currentPercent, 60), "Reconnecting & finishing your notes...");
-      const fallbackRes = await fetch(`${API_BASE}/summarize`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url, detail, mode, manualTranscript: manualTranscript || null })
-      });
-      if (!fallbackRes.ok) {
-        let errMsg = "Stream ended before summary was returned.";
-        try {
-          const err = await fallbackRes.json();
-          errMsg = err.detail || errMsg;
-        } catch (_) {}
-        throw new Error(errMsg);
+      if (typeof statusData.percent === "number" && !tickerStarted) {
+        updateProgressUI(statusData.percent, statusData.stage || "Working...");
       }
-      finalData = await fallbackRes.json();
+
+      if (statusData.generating && !tickerStarted) {
+        tickerStarted = true;
+        startGeneratingTicker(
+          statusData.stage || "Transcribinggg & writing your notes ✨",
+          statusData.wordCount || 0
+        );
+      }
+
+      if (statusData.done && statusData.result) {
+        finalData = statusData.result;
+        break;
+      }
     }
 
     stopProgressTimer();

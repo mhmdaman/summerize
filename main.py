@@ -7,6 +7,8 @@ import httpx
 import os
 import json
 import re
+import time
+import uuid
 from dotenv import load_dotenv
 from summarizer import extract_video_id, fetch_video_meta, fetch_transcript_data
 
@@ -29,6 +31,17 @@ FALLBACK_MODELS = [
     "nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
 ]
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
+
+# In-memory background jobs for timeout-free polling on Render/mobile
+JOBS: dict[str, dict] = {}
+JOB_TTL_SECONDS = 1800
+
+
+def _prune_old_jobs():
+    cutoff = time.time() - JOB_TTL_SECONDS
+    stale = [jid for jid, job in JOBS.items() if job.get("createdAt", 0) < cutoff]
+    for jid in stale:
+        JOBS.pop(jid, None)
 
 # Nemotron 3 Ultra supports up to 1M tokens (~3.5M+ chars).
 # A typical 1-hour YouTube video is ~45,000-75,000 chars (~12k-20k tokens),
@@ -464,6 +477,203 @@ Transcript part {idx}:
 
 def _sse_event(payload: dict) -> str:
     return f"data: {json.dumps(payload)}\n\n"
+
+
+async def _run_summarize_pipeline(req: SummarizeRequest, emit) -> dict:
+    await emit({"percent": 5, "stage": "Validating URL & API config..."})
+    api_key, model = get_api_config(req.model)
+
+    video_id = extract_video_id(req.url)
+    if not video_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid YouTube URL. Supported: watch?v=, youtu.be/, /live/, /shorts/, /embed/.",
+        )
+
+    detail_key = req.detail if req.detail in DETAIL_PROMPTS else "standard"
+    mode_key = "gate" if (req.mode or "").strip().lower() == "gate" else "normal"
+    is_gate = mode_key == "gate"
+
+    system_prompt = GATE_SYSTEM_PROMPT if is_gate else SYSTEM_PROMPT
+    detail_instruction = GATE_DETAIL_PROMPTS[detail_key] if is_gate else DETAIL_PROMPTS[detail_key]
+    max_tokens = GATE_DETAIL_MAX_TOKENS[detail_key] if is_gate else DETAIL_MAX_TOKENS[detail_key]
+
+    await emit({"percent": 15, "stage": "Fetching video info..."})
+    meta = await fetch_video_meta(video_id)
+
+    manual_text = (req.manualTranscript or "").strip()
+    if manual_text:
+        transcript_info = _build_manual_transcript_info(manual_text)
+        transcript_text = transcript_info["text"]
+        await emit({
+            "percent": 35,
+            "stage": f"Using pasted transcript ({transcript_info['wordCount']:,} words).",
+        })
+    else:
+        await emit({"percent": 25, "stage": "Fetching full YouTube transcript..."})
+        transcript_info = fetch_transcript_data(video_id)
+        transcript_text = transcript_info["text"]
+
+        if transcript_text:
+            await emit({
+                "percent": 35,
+                "stage": f"Transcript loaded ({transcript_info['durationLabel']}, {transcript_info['wordCount']:,} words).",
+            })
+        else:
+            await emit({
+                "percent": 35,
+                "stage": "No transcript found — generating from title & channel...",
+            })
+
+    async with httpx.AsyncClient() as client:
+        used_chunking = False
+        if transcript_text:
+            if len(transcript_text) > SINGLE_PASS_CHAR_LIMIT:
+                used_chunking = True
+                chunks = split_transcript(transcript_text)
+                notes = []
+                for idx, chunk in enumerate(chunks, start=1):
+                    pct = 35 + int(((idx - 1) / max(len(chunks), 1)) * 20)
+                    await emit({
+                        "percent": pct,
+                        "stage": f"Condensing long transcript part {idx}/{len(chunks)}...",
+                    })
+                    chunk_prompt = f"""You are taking thorough, structured notes on part {idx} of {len(chunks)} of a long YouTube lecture titled "{meta['title']}".
+Preserve every key concept, definition, formula, example, method, and important warning in concise bullet points.
+No filler, no timestamps.
+
+Transcript part {idx}:
+{chunk}"""
+                    chunk_note, _ = await call_openrouter(
+                        client=client,
+                        api_key=api_key,
+                        model=model,
+                        messages=[
+                            {"role": "system", "content": "Extract accurate, dense study notes from lecture transcripts."},
+                            {"role": "user", "content": chunk_prompt},
+                        ],
+                        max_tokens=3000,
+                        timeout=65.0,
+                    )
+                    notes.append(f"### Part {idx}/{len(chunks)}\n{chunk_note}")
+                condensed = "\n\n".join(notes)
+                transcript_section = (
+                    f"\n\nDetailed notes extracted across the full video "
+                    f"({transcript_info['durationLabel']}, {transcript_info['wordCount']} words):\n{condensed}"
+                )
+            else:
+                transcript_section = (
+                    f"\n\nFull transcript ({transcript_info['durationLabel']}, "
+                    f"{transcript_info['wordCount']} words):\n{transcript_text}"
+                )
+        else:
+            transcript_section = (
+                "\n\n(No transcript available — generate a helpful study guide based on the video title and channel.)"
+            )
+
+        mode_label = (
+            "GATE Exam Preparation (with beginner intuition, step-by-step worked problems, formula sheet, PYQs, and GATE-level MCQ/MSQ/NAT practice)"
+            if is_gate
+            else "Normal Study Notes"
+        )
+        user_message = f"""Video: "{meta['title']}" by {meta['channel']}
+URL: {req.url}
+Mode: {mode_label}
+Detail level: {detail_instruction}{transcript_section}
+
+Generate the structured study document now as pure JSON."""
+
+        ai_stage = (
+            "Transcribinggg & building your GATE study pack ✨"
+            if is_gate
+            else "Transcribinggg & writing your notes ✨"
+        )
+        await emit({
+            "percent": 55 if used_chunking else 45,
+            "stage": ai_stage,
+            "generating": True,
+            "wordCount": transcript_info["wordCount"],
+        })
+
+        summary, used_model = await call_openrouter(
+            client=client,
+            api_key=api_key,
+            model=model,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_message},
+            ],
+            max_tokens=max_tokens,
+            timeout=75.0 if is_gate else 55.0,
+            json_mode=True,
+        )
+
+    await emit({"percent": 95, "stage": "Finalizing study notes..."})
+    return {
+        "videoId": video_id,
+        "mode": mode_key,
+        "meta": meta,
+        "thumbnail": f"https://img.youtube.com/vi/{video_id}/mqdefault.jpg",
+        "transcriptInfo": {
+            "available": transcript_info["available"],
+            "durationLabel": transcript_info["durationLabel"],
+            "wordCount": transcript_info["wordCount"],
+            "language": transcript_info["language"],
+            "isGenerated": transcript_info["isGenerated"],
+            "usedChunking": used_chunking,
+            "reason": transcript_info.get("reason", ""),
+            "model": used_model,
+        },
+        "summary": summary,
+    }
+
+
+@app.post("/summarize/start")
+async def summarize_start(req: SummarizeRequest):
+    _prune_old_jobs()
+    get_api_config(req.model)
+    if not extract_video_id(req.url):
+        raise HTTPException(
+            status_code=400,
+            detail="Invalid YouTube URL. Supported: watch?v=, youtu.be/, /live/, /shorts/, /embed/.",
+        )
+
+    job_id = uuid.uuid4().hex[:12]
+    JOBS[job_id] = {
+        "createdAt": time.time(),
+        "percent": 5,
+        "stage": "Starting...",
+        "generating": False,
+        "wordCount": 0,
+        "done": False,
+        "error": None,
+        "result": None,
+    }
+
+    async def emit(update: dict):
+        job = JOBS.get(job_id)
+        if job is not None:
+            job.update(update)
+
+    async def worker():
+        try:
+            result = await _run_summarize_pipeline(req, emit)
+            await emit({"percent": 100, "stage": "Complete!", "generating": False, "done": True, "result": result})
+        except HTTPException as exc:
+            await emit({"done": True, "generating": False, "error": str(exc.detail)})
+        except Exception as exc:
+            await emit({"done": True, "generating": False, "error": f"Unexpected error: {exc}"})
+
+    asyncio.create_task(worker())
+    return {"jobId": job_id}
+
+
+@app.get("/summarize/status/{job_id}")
+async def summarize_status(job_id: str):
+    job = JOBS.get(job_id)
+    if not job:
+        raise HTTPException(status_code=404, detail="Job expired or server restarted. Please click Summarize again.")
+    return {k: v for k, v in job.items() if k != "createdAt"}
 
 
 @app.post("/summarize/stream")
