@@ -68,10 +68,22 @@ function estimateSeconds(wordCount) {
   return base + wordBonus;
 }
 
+function formatTimeLeft(seconds) {
+  if (seconds <= 0) return "finishing up...";
+  if (seconds >= 60) {
+    const mins = Math.floor(seconds / 60);
+    const secs = seconds % 60;
+    return secs > 0 ? `${mins} min ${secs} sec left` : `${mins} min left`;
+  }
+  return `${seconds} sec left`;
+}
+
 function startGeneratingTicker(baseMsg, wordCount = 0) {
   stopProgressTimer();
   const startedAt = Date.now();
   const totalEstSec = estimateSeconds(wordCount);
+
+  updateProgressUI(currentPercent, `${baseMsg} • ${formatTimeLeft(totalEstSec)}`);
 
   progressTimer = setInterval(() => {
     const elapsed = (Date.now() - startedAt) / 1000;
@@ -81,8 +93,7 @@ function startGeneratingTicker(baseMsg, wordCount = 0) {
     if (target > currentPercent) {
       currentPercent = target;
     }
-    const timeLabel = remaining > 0 ? `~${remaining}s left` : "almost done!";
-    updateProgressUI(currentPercent, `${baseMsg} • ${timeLabel}`);
+    updateProgressUI(currentPercent, `${baseMsg} • ${formatTimeLeft(remaining)}`);
   }, 500);
 }
 
