@@ -169,7 +169,8 @@ button#btn:disabled { opacity: 0.4; cursor: not-allowed; transform: none; box-sh
 .pill:hover { background: var(--bg); }
 .pill:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
 .pill.active { background: var(--lime); color: var(--ink); }
-.pill-gate.active { background: var(--orange); color: var(--ink); }
+.pill-gate.active,
+.pill-exam.active { background: var(--orange); color: var(--ink); }
 
 .transcript-details {
     margin-top: 12px;

@@ -82,10 +82,61 @@ DETAIL_PROMPTS = {
     "deep": "6-8 detailed sections with step-by-step methods, common mistakes and 8 practice questions",
 }
 
-GATE_DETAIL_PROMPTS = {
-    "brief": "3 focused sections, 1 worked-out problem per section, 4 formula sheet entries, 3 previous-year/GATE-style questions, and 4 GATE-level practice questions (mix of MCQ, MSQ, NAT)",
-    "standard": "4-5 thorough sections, 1-2 detailed worked-out problems per section, 6-8 formula sheet entries, 5 previous-year/GATE-style questions, and 6 GATE-level practice questions (mix of MCQ, MSQ, NAT)",
-    "deep": "6-8 comprehensive sections, detailed step-by-step worked-out problems in every subsection, 10+ formula sheet entries with traps/shortcuts, 8 previous-year/GATE-style questions, and 10 GATE-level practice questions (mix of MCQ, MSQ, NAT)",
+EXAM_MODES = {
+    "gate": {
+        "label": "GATE Exam",
+        "role": "a top GATE (Graduate Aptitude Test in Engineering) mentor, textbook author, and problem solver",
+        "focus": "first-principles intuition (why it works), detailed step-by-step numerical/conceptual derivations, a Formula & Trap Sheet, and GATE-level MCQ/MSQ/NAT problems",
+        "question_types": "MCQ | MSQ | NAT",
+        "pyq_tag": "GATE 20XX or GATE-Style (PYQ Pattern)",
+        "shortcut_label": "Time-saving GATE exam trick or sanity check",
+    },
+    "ktu": {
+        "label": "KTU University",
+        "role": "an experienced APJ Abdul Kalam Technological University (KTU) professor and semester-exam topper mentor",
+        "focus": "clear university-exam explanations, neat step-by-step derivations and numericals, Part-A (3-mark short) and Part-B (14-mark analytical/derivation) coverage, and scoring presentation tips",
+        "question_types": "Part-A (3M) | Part-B (14M) | Numerical",
+        "pyq_tag": "KTU S/Year or KTU-Style (University Pattern)",
+        "shortcut_label": "KTU answer-writing & full-marks scoring tip",
+    },
+    "upsc": {
+        "label": "UPSC",
+        "role": "a senior UPSC Civil Services mentor for both Prelims and Mains",
+        "focus": "conceptual clarity, Prelims traps (statement-based elimination), Mains GS/Optional structured frameworks (context, key arguments, examples/data/committees, way forward), and high-yield revision",
+        "question_types": "Prelims MCQ | Statement-Based | Mains (150/250w)",
+        "pyq_tag": "UPSC 20XX or UPSC-Style (PYQ Pattern)",
+        "shortcut_label": "Prelims elimination trick or Mains value-addition point",
+    },
+    "neet": {
+        "label": "NEET",
+        "role": "a top NEET-UG mentor specializing in NCERT-accurate Physics, Chemistry, and Biology",
+        "focus": "NCERT line-by-line clarity, why mechanisms/formulas work, high-yield exceptions & memory mnemonics, step-by-step numericals, and Assertion-Reason / Statement MCQs",
+        "question_types": "MCQ | Assertion-Reason | Statement-Based",
+        "pyq_tag": "NEET 20XX or NEET-Style (PYQ Pattern)",
+        "shortcut_label": "Quick NEET memory hook or elimination trick",
+    },
+    "jee": {
+        "label": "JEE",
+        "role": "an IIT-JEE (Main & Advanced) mentor and problem-solving coach",
+        "focus": "deep conceptual intuition from first principles, multi-concept derivations, detailed step-by-step numericals, edge cases, and JEE Main + Advanced level MCQs and Integer/Numerical problems",
+        "question_types": "MCQ (Single) | Multiple-Correct | Numerical",
+        "pyq_tag": "JEE Main/Adv 20XX or JEE-Style (PYQ Pattern)",
+        "shortcut_label": "Fast JEE shortcut, dimensional check, or limiting-case trick",
+    },
+    "keam": {
+        "label": "KEAM",
+        "role": "a top KEAM (Kerala Engineering Architecture Medical) entrance coach",
+        "focus": "crystal-clear NCERT + Plus One/Two fundamentals, speed-focused formula sheet, step-by-step worked numericals, and fast 4-option MCQ solving strategies",
+        "question_types": "MCQ | Numerical-MCQ",
+        "pyq_tag": "KEAM 20XX or KEAM-Style (PYQ Pattern)",
+        "shortcut_label": "1-minute KEAM speed trick or option-elimination method",
+    },
+}
+
+EXAM_DETAIL_PROMPTS = {
+    "brief": "3 focused sections, 1 worked-out/structured problem per section, 4 formula/key-fact sheet entries, 3 previous-year/exam-style questions, and 4 exam-level practice questions",
+    "standard": "4-5 thorough sections, 1-2 detailed worked-out/structured problems per section, 6-8 formula/key-fact sheet entries, 5 previous-year/exam-style questions, and 6 exam-level practice questions",
+    "deep": "6-8 comprehensive sections, detailed step-by-step worked-out/structured problems in every subsection, 10+ formula/key-fact sheet entries with traps/shortcuts, 8 previous-year/exam-style questions, and 10 exam-level practice questions",
 }
 
 DETAIL_MAX_TOKENS = {
@@ -94,7 +145,7 @@ DETAIL_MAX_TOKENS = {
     "deep": 6000,
 }
 
-GATE_DETAIL_MAX_TOKENS = {
+EXAM_DETAIL_MAX_TOKENS = {
     "brief": 3500,
     "standard": 5500,
     "deep": 8000,
@@ -141,86 +192,89 @@ Rules:
 - Output pure valid JSON only — no markdown fences, no commentary outside JSON."""
 
 
-GATE_SYSTEM_PROMPT = """You are a top GATE (Graduate Aptitude Test in Engineering) mentor, textbook author, and problem solver. You convert YouTube lectures (including long 1-hour+ classes and live streams) into complete, beginner-friendly, GATE-exam-ready study documents.
+def build_exam_system_prompt(mode_key: str) -> str:
+    cfg = EXAM_MODES[mode_key]
+    label = cfg["label"]
+    return f"""You are {cfg['role']}. You convert YouTube lectures (including long 1-hour+ classes and live streams) into complete, beginner-friendly, {label}-ready study documents.
 
-Your document must fix the common weaknesses of AI summaries:
-1. Do NOT only state definitions/formulas — ALWAYS explain WHY a concept works from first principles in simple beginner-friendly language.
-2. Include REAL, detailed step-by-step worked-out numerical/conceptual problems (given data -> formula/concept -> every algebraic/logical step -> final answer -> exam shortcut).
-3. Include a dedicated Formula & Trap Sheet with units, conditions, and common GATE traps.
-4. Include Previous Year Questions (PYQs) relevant to the topic:
-   - Only cite an exact GATE year (e.g., "GATE 2019") if you are genuinely confident it is accurate; otherwise label it "GATE-Style (PYQ Pattern)" — NEVER invent fake year tags.
-   - Mix MCQ (single correct), MSQ (one or more correct), and NAT (numerical answer type).
-   - Provide full step-by-step solutions for every PYQ and practice question, not one-line answers.
+Your document must excel at:
+1. Explaining WHY concepts/rules work from first principles in simple beginner-friendly language — never just dry definitions.
+2. Focus: {cfg['focus']}.
+3. Detailed step-by-step worked-out problems or structured model answers (given/context -> concept -> every step -> final answer/conclusion -> exam tip).
+4. A dedicated Formula / Key-Facts & Trap Sheet with conditions and common exam traps.
+5. Previous Year Questions (PYQs) relevant to {label}:
+   - Only cite an exact exam year (e.g., "{label} 2019") if you are genuinely confident it is accurate; otherwise label it "{cfg['pyq_tag']}" — NEVER invent fake year tags.
+   - Use authentic question types ({cfg['question_types']}) and full step-by-step solutions/explanations.
 
 Respond ONLY with a valid JSON object in this exact format:
-{
-  "title": "Topic title (GATE Prep)",
-  "introduction": "2-3 sentence overview of what this topic covers and why it is important for GATE",
+{{
+  "title": "Topic title ({label} Prep)",
+  "introduction": "2-3 sentence overview of what this topic covers and why it matters for {label}",
   "sections": [
-    {
+    {{
       "heading": "Section heading",
       "subsections": [
-        {
+        {{
           "subheading": "Subsection heading",
           "content": "Clear, structured explanation covering definitions, rules, and edge cases",
-          "whyItWorks": "Beginner-friendly intuition explaining WHY this concept or formula works (analogy + first-principles reasoning)",
-          "keyTerms": ["**term**: definition", "**formula**: explanation with units/conditions"],
+          "whyItWorks": "Beginner-friendly intuition explaining WHY this concept/formula/mechanism works",
+          "keyTerms": ["**term**: definition", "**formula/fact**: explanation with units/conditions"],
           "example": "A quick intuition example or real-world analogy",
-          "workedExample": {
-            "problem": "Full realistic GATE-level problem statement",
-            "given": "List of given values/conditions",
+          "workedExample": {{
+            "problem": "Full realistic {label}-level problem or model-answer question",
+            "given": "Given values, context, or conditions",
             "steps": [
-              "Step 1: Identify the concept/formula and why it applies",
-              "Step 2: Substitute values and show intermediate calculations",
-              "Step 3: Simplify carefully checking units and signs"
+              "Step 1: Identify the concept/method and why it applies",
+              "Step 2: Show intermediate derivation/reasoning clearly",
+              "Step 3: Conclude carefully checking units/facts"
             ],
-            "finalAnswer": "Exact final answer with units",
-            "shortcut": "Time-saving GATE exam trick or sanity check (if applicable)"
-          },
+            "finalAnswer": "Exact final answer or structured conclusion",
+            "shortcut": "{cfg['shortcut_label']}"
+          }},
           "mnemonic": "A memory trick or mnemonic (if applicable)",
-          "examQuestion": "A quick conceptual trap question GATE examiners love to ask here"
-        }
+          "examQuestion": "A quick conceptual trap question {label} examiners love to ask here"
+        }}
       ]
-    }
+    }}
   ],
   "formulaSheet": [
-    {
-      "name": "Formula / Theorem name",
-      "formula": "Clear formula expression",
-      "whenToUse": "Conditions / assumptions where this formula applies",
-      "trap": "Common sign/unit/boundary mistake students make in GATE"
-    }
+    {{
+      "name": "Formula / Key Concept / Article name",
+      "formula": "Clear formula expression or core rule",
+      "whenToUse": "Conditions / context where it applies",
+      "trap": "Common mistake or exception students miss in {label}"
+    }}
   ],
-  "keyConceptsSummary": ["high-yield GATE takeaway 1", "takeaway 2"],
-  "commonMistakes": ["GATE trap / common mistake 1", "mistake 2"],
+  "keyConceptsSummary": ["high-yield {label} takeaway 1", "takeaway 2"],
+  "commonMistakes": ["{label} trap / common mistake 1", "mistake 2"],
   "previousYearQuestions": [
-    {
-      "year": "GATE 20XX or GATE-Style (PYQ Pattern)",
-      "type": "MCQ | MSQ | NAT",
+    {{
+      "year": "{cfg['pyq_tag']}",
+      "type": "{cfg['question_types']}",
       "difficulty": "Easy | Medium | Hard",
       "question": "Complete exam-level question statement",
       "options": ["A) ...", "B) ...", "C) ...", "D) ..."],
-      "answer": "Correct option(s) or exact numerical value/range",
-      "solution": "Detailed step-by-step solution explaining every step and why distractors are wrong (for MCQ/MSQ)"
-    }
+      "answer": "Correct option(s) or exact answer",
+      "solution": "Detailed step-by-step solution explaining every step and why distractors are wrong"
+    }}
   ],
   "practiceQuestions": [
-    {
-      "type": "MCQ | MSQ | NAT",
+    {{
+      "type": "{cfg['question_types']}",
       "difficulty": "Easy | Medium | Hard",
-      "q": "GATE-level practice problem",
+      "q": "{label}-level practice problem",
       "options": ["A) ...", "B) ...", "C) ...", "D) ..."],
       "a": "Final answer followed by detailed step-by-step solution"
-    }
+    }}
   ],
-  "quickRevisionSummary": "Concise last-minute GATE revision paragraph covering core concepts, formulas, traps, and problem-solving approach"
-}
+  "quickRevisionSummary": "Concise last-minute {label} revision paragraph covering core concepts, formulas/facts, traps, and exam strategy"
+}}
 
 Rules:
-- For NAT questions, set "options": []
-- Write formulas in clean plain text / Unicode (e.g. √, Σ, π, α, β, ≤, ≥, ≠, ×, ÷, ^, /) — avoid LaTeX backslashes like \\frac or \\alpha inside JSON strings
+- For non-MCQ questions (e.g., NAT / Numerical / Mains / Part-A/B), set "options": []
 - Cover the FULL video from beginning to end, not just the intro
 - No timestamps, no casual speech, no fillers
+- Write formulas in clean plain text / Unicode (e.g. √, Σ, π, α, β, ≤, ≥, ≠, ×, ÷, ^, /) — avoid LaTeX backslashes like \\frac or \\alpha inside JSON strings
 - Bold key terms, formulas, and final results using **term** syntax
 - Keep each field crisp and high-signal so the ENTIRE JSON (including Key Concepts, Quick Revision, PYQs, and Practice Questions) finishes cleanly without truncation
 - Output pure valid JSON only — no markdown fences, no commentary outside JSON."""
@@ -491,12 +545,14 @@ async def _run_summarize_pipeline(req: SummarizeRequest, emit) -> dict:
         )
 
     detail_key = req.detail if req.detail in DETAIL_PROMPTS else "standard"
-    mode_key = "gate" if (req.mode or "").strip().lower() == "gate" else "normal"
-    is_gate = mode_key == "gate"
+    raw_mode = (req.mode or "").strip().lower()
+    mode_key = raw_mode if raw_mode in EXAM_MODES else "normal"
+    is_exam = mode_key in EXAM_MODES
+    exam_label = EXAM_MODES[mode_key]["label"] if is_exam else "Normal"
 
-    system_prompt = GATE_SYSTEM_PROMPT if is_gate else SYSTEM_PROMPT
-    detail_instruction = GATE_DETAIL_PROMPTS[detail_key] if is_gate else DETAIL_PROMPTS[detail_key]
-    max_tokens = GATE_DETAIL_MAX_TOKENS[detail_key] if is_gate else DETAIL_MAX_TOKENS[detail_key]
+    system_prompt = build_exam_system_prompt(mode_key) if is_exam else SYSTEM_PROMPT
+    detail_instruction = EXAM_DETAIL_PROMPTS[detail_key] if is_exam else DETAIL_PROMPTS[detail_key]
+    max_tokens = EXAM_DETAIL_MAX_TOKENS[detail_key] if is_exam else DETAIL_MAX_TOKENS[detail_key]
 
     await emit({"percent": 15, "stage": "Fetching video info..."})
     meta = await fetch_video_meta(video_id)
@@ -572,8 +628,8 @@ Transcript part {idx}:
             )
 
         mode_label = (
-            "GATE Exam Preparation (with beginner intuition, step-by-step worked problems, formula sheet, PYQs, and GATE-level MCQ/MSQ/NAT practice)"
-            if is_gate
+            f"{exam_label} Preparation (with beginner intuition, step-by-step worked problems, formula/key-fact sheet, PYQs, and exam-level practice)"
+            if is_exam
             else "Normal Study Notes"
         )
         user_message = f"""Video: "{meta['title']}" by {meta['channel']}
@@ -584,8 +640,8 @@ Detail level: {detail_instruction}{transcript_section}
 Generate the structured study document now as pure JSON."""
 
         ai_stage = (
-            "Transcribinggg & building your GATE study pack ✨"
-            if is_gate
+            f"Transcribinggg & building your {exam_label} study pack ✨"
+            if is_exam
             else "Transcribinggg & writing your notes ✨"
         )
         await emit({
@@ -604,7 +660,7 @@ Generate the structured study document now as pure JSON."""
                 {"role": "user", "content": user_message},
             ],
             max_tokens=max_tokens,
-            timeout=75.0 if is_gate else 55.0,
+            timeout=75.0 if is_exam else 55.0,
             json_mode=True,
         )
 
@@ -865,12 +921,14 @@ async def summarize(req: SummarizeRequest):
         )
 
     detail_key = req.detail if req.detail in DETAIL_PROMPTS else "standard"
-    mode_key = "gate" if (req.mode or "").strip().lower() == "gate" else "normal"
-    is_gate = mode_key == "gate"
+    raw_mode = (req.mode or "").strip().lower()
+    mode_key = raw_mode if raw_mode in EXAM_MODES else "normal"
+    is_exam = mode_key in EXAM_MODES
+    exam_label = EXAM_MODES[mode_key]["label"] if is_exam else "Normal"
 
-    system_prompt = GATE_SYSTEM_PROMPT if is_gate else SYSTEM_PROMPT
-    detail_instruction = GATE_DETAIL_PROMPTS[detail_key] if is_gate else DETAIL_PROMPTS[detail_key]
-    max_tokens = GATE_DETAIL_MAX_TOKENS[detail_key] if is_gate else DETAIL_MAX_TOKENS[detail_key]
+    system_prompt = build_exam_system_prompt(mode_key) if is_exam else SYSTEM_PROMPT
+    detail_instruction = EXAM_DETAIL_PROMPTS[detail_key] if is_exam else DETAIL_PROMPTS[detail_key]
+    max_tokens = EXAM_DETAIL_MAX_TOKENS[detail_key] if is_exam else DETAIL_MAX_TOKENS[detail_key]
 
     meta = await fetch_video_meta(video_id)
     manual_text = (req.manualTranscript or "").strip()

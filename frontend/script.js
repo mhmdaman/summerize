@@ -12,10 +12,20 @@ function stopProgressTimer() {
   }
 }
 
+const EXAM_LABELS = {
+  gate: "GATE EXAM",
+  ktu: "KTU UNIVERSITY",
+  upsc: "UPSC",
+  neet: "NEET",
+  jee: "JEE",
+  keam: "KEAM",
+};
+
 function setMode(m) {
   mode = m;
-  document.getElementById("mode-normal").classList.toggle("active", m === "normal");
-  document.getElementById("mode-gate").classList.toggle("active", m === "gate");
+  document.querySelectorAll("[id^='mode-']").forEach(btn => {
+    btn.classList.toggle("active", btn.id === "mode-" + m);
+  });
 }
 
 function setDetail(d) {
@@ -30,7 +40,7 @@ function showStatus(msg, percent = null) {
     currentPercent = Math.max(currentPercent, Math.min(100, Math.round(percent)));
   }
   const pctText = `${currentPercent}%`;
-  const fillClass = mode === "gate" ? "progress-fill progress-gate" : "progress-fill";
+  const fillClass = mode !== "normal" ? "progress-fill progress-gate" : "progress-fill";
 
   el.className = "status-bar";
   el.innerHTML = `
@@ -61,9 +71,10 @@ function updateProgressUI(percent, msg) {
 function estimateSeconds(wordCount) {
   const baseTable = {
     normal: { brief: 14, standard: 22, deep: 32 },
-    gate: { brief: 22, standard: 34, deep: 48 },
+    exam: { brief: 22, standard: 34, deep: 48 },
   };
-  const base = (baseTable[mode] && baseTable[mode][detail]) || 24;
+  const bucket = mode === "normal" ? "normal" : "exam";
+  const base = (baseTable[bucket] && baseTable[bucket][detail]) || 24;
   const wordBonus = wordCount ? Math.min(25, Math.round(wordCount / 450)) : 0;
   return base + wordBonus;
 }
@@ -227,7 +238,8 @@ function render(data) {
     }
 
     const asArray = (v) => (Array.isArray(v) ? v : []);
-    const isGate = data.mode === "gate";
+    const examLabel = EXAM_LABELS[data.mode] || "";
+    const isExam = Boolean(examLabel);
     const pyqs = asArray(s.previousYearQuestions);
     const formulaSheet = asArray(s.formulaSheet);
 
@@ -281,14 +293,14 @@ function render(data) {
         <div class="result-header">
           <img class="thumb" src="${data.thumbnail}" alt="thumbnail" onerror="this.style.display='none'" />
           <div>
-            <div class="video-title">${isGate ? `<span class="gate-badge">GATE EXAM</span> ` : ""}${esc(s.title)}</div>
+            <div class="video-title">${isExam ? `<span class="gate-badge">${esc(examLabel)}</span> ` : ""}${esc(s.title)}</div>
             <div class="video-channel">${esc(data.meta.channel)}${metaBadges.length ? ` • ${esc(metaBadges.join(" • "))}` : ""}</div>
           </div>
         </div>
         ${transcriptWarning}
         <div class="tabs">
           <div class="tab active" id="tab-notes" onclick="switchTab('notes')">Study Notes</div>
-          ${pyqs.length ? `<div class="tab" id="tab-pyq" onclick="switchTab('pyq')">GATE PYQs (${pyqs.length})</div>` : ""}
+          ${pyqs.length ? `<div class="tab" id="tab-pyq" onclick="switchTab('pyq')">${esc(examLabel || "Exam")} PYQs (${pyqs.length})</div>` : ""}
           <div class="tab" id="tab-summary" onclick="switchTab('summary')">Quick Revision</div>
           <div class="tab" id="tab-questions" onclick="switchTab('questions')">Practice Q&A</div>
         </div>
@@ -397,7 +409,7 @@ function render(data) {
           </div>
   
           <div class="pane" id="pane-questions">
-            <div class="section-label">${isGate ? "GATE-Level Practice Set" : "Practice Q&A"}</div>
+            <div class="section-label">${isExam ? `${esc(examLabel)}-Level Practice Set` : "Practice Q&A"}</div>
             ${asArray(s.practiceQuestions).map((item, i) => `
               <div class="question-card avoid-break">
                 ${renderQuestionBadges(item)}
